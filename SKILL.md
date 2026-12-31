@@ -16,16 +16,11 @@ Applies, idempotently, to each repo the user administers:
 
 Script: `scripts/harden-repos.sh` (bash, needs only `gh`). It is bundled inside this skill; the user never has to find it, download it or run it.
 
-## Where to run it (do this first, never skip)
-GitHub settings must be changed from the user's own computer, with their `gh` login. The cloud workspace has no `gh` login and its proxy blocks settings, ruleset and security writes, so a failed `gh` check there says nothing about the user's machine and is never a reason to stop. Check the computer yourself, in this order, without asking the user anything first:
-1. **Load the tools**: ToolSearch `select:mcp__remote-devices__get_device_info,mcp__remote-devices__device_bash,mcp__remote-devices__device_request_folder_access`.
-2. **Probe the device**: call `get_device_info`. Never say the computer is unreachable or not connected before a call has failed. If a call fails with a retry hint, retry once.
-3. **Get a folder if none is connected**: call `device_request_folder_access` for the current project folder (the user approves a prompt; that is the only thing to ask). Without a folder `device_bash` may not work.
-4. **Check `gh` on the device**: `device_bash` with `command -v gh && gh auth status && gh api -i user | grep -i x-oauth-scopes`. This is the real preflight; handle missing `gh` (the script installs it) and login/scope problems as in the Procedure.
-5. **Deploy a temporary copy on the device** with `device_bash`, keeping the layout the script needs: write `scripts/harden-repos.sh` and `assets/AGENTS.md` (heredocs with a quoted delimiter) under `/tmp/github-repo-hardening/`, `chmod +x` the script. Run every command below from there, then delete the copy.
-6. If `gh` is not logged in (exit 11/12), the only manual step is `gh auth login` (or `gh auth refresh -h github.com -s repo`) in the user's Terminal, because it needs their browser. Say it in one line, then rerun the preflight yourself once they confirm.
-7. Only if no `device_*` tool exists after the tool search, or `get_device_info` and `device_request_folder_access` both fail: say so in one line and tell the user to open this chat in the Claude desktop app with the computer online and use "Add folder". Do not ask for "trusted devices" or other account settings. Offer the script as an attachment only as a last resort, with the exact commands to paste.
-Never hand the user a script or ask "run it yourself" while a device shell can be reached.
+## Where to run it
+
+Use the current agent's terminal and the bundled script. Run from a clone or the installed skill directory so `scripts/` and `assets/` stay together. The terminal needs Bash, GitHub CLI (`gh`), network access to GitHub, and credentials with the required permissions on the target repositories. Start with `gh auth status` and the script preflight. If the current terminal cannot perform an authorized operation, use another authorized terminal if the host offers one, or report the exact permission failure and provide the command for a terminal with the right login.
+
+Classic and OAuth tokens need the `repo` scope. Fine-grained or app tokens may have no OAuth scope header. Grant Administration write for settings and rulesets, appropriate security permissions for the security steps, and Contents and Pull requests write for the optional instruction-file PR. GitHub evaluates these permissions per operation.
 
 ## Procedure
 
@@ -36,7 +31,7 @@ Never hand the user a script or ask "run it yourself" while a device shell can b
 4. **Apply**: same command without `--dry-run`. Useful flags: `--delete-branch NAME`, `--skip merge,secrets,alerts,fixes,pvr,ruleset,branch,agents`, `--include-forks`.
 5. **Report synthetically**: return only the summary table (one row per repo, ✓/✗/~/-), one totals line, the list of agent file PR links opened (the PRs are left for the user to review and merge), and for failures a one-line cause each with the fix. Never paste raw `gh` output.
 
-When invoked without a repo name, use the current project's repo (`gh repo view --json nameWithOwner` on the device, in the connected folder); if none can be determined, run the dry run for the user's own repos and ask which to apply.
+When invoked without a repo name, use the current project's repo (`gh repo view --json nameWithOwner` in the project folder); if none can be determined, run the dry run for the user's own repos and ask which to apply.
 
 ## AGENTS.md for projects
 `assets/AGENTS.md` is a ready template: tool preference (gh CLI first, GitHub MCP only as fallback, install and authenticate gh with the right scopes if missing), post-bootstrap governance verification, squash-merge with automatic branch deletion, and "fix the PR until all non-skipped checks pass".
