@@ -29,6 +29,14 @@ U
 
 while [ $# -gt 0 ]; do
   case "$1" in
+    --owner|--repo|--delete-branch|--existing-rulesets|--skip)
+      if [ "$#" -lt 2 ] || [[ "$2" == --* ]]; then
+        printf 'Missing value for %s\n' "$1" >&2
+        exit 2
+      fi
+      ;;
+  esac
+  case "$1" in
     --owner) OWNER=$2; shift 2;;
     --repo) REPOS+=("$2"); shift 2;;
     --include-forks) INCLUDE_FORKS=1; shift;;
@@ -42,6 +50,11 @@ while [ $# -gt 0 ]; do
     *) echo "Unknown option: $1" >&2; usage >&2; exit 2;;
   esac
 done
+
+case "$EXISTING" in
+  ask|keep|replace) ;;
+  *) printf 'Invalid --existing-rulesets mode: %s\n' "$EXISTING" >&2; exit 2;;
+esac
 
 # ---------- 0. Preflight ----------
 install_gh() {
@@ -93,11 +106,11 @@ preflight() {
   if ! gh auth status >/dev/null 2>&1; then guide_login >&2; exit 11; fi
   local hdr scopes
   hdr=$(gh api -i user 2>/dev/null | tr -d '\r' | grep -i '^x-oauth-scopes:' || true)
-  if [ -n "$hdr" ]; then
-    scopes=$(echo "${hdr#*:}" | tr -d ' ')
+  scopes=$(printf '%s' "${hdr#*:}" | tr -d '[:space:]')
+  if [ -n "$scopes" ]; then
     case ",$scopes," in *,repo,*) ;; *) guide_scopes >&2; exit 12;; esac
   else
-    echo "PREFLIGHT: token scopes not exposed (fine-grained/app token): proceeding; 403 errors will be reported per step." >&2
+    echo "PREFLIGHT: no classic scopes advertised; GitHub checks permissions per operation." >&2
   fi
   echo "PREFLIGHT: ok ($(gh --version | head -1); user $(gh api user --jq .login))" >&2
 }
@@ -116,6 +129,21 @@ if [ ${#REPOS[@]} -eq 0 ]; then
   done <<< "$ALL"
 else NOADMIN=0; fi
 [ ${#REPOS[@]} -eq 0 ] && { echo "No repositories to process."; exit 0; }
+
+# Explicit targets must pass the same admin, archive and fork checks as discovery.
+eligible=()
+for r in "${REPOS[@]}"; do
+  metadata=$(gh api "repos/$r" --jq '[.full_name, .permissions.admin, .archived, .fork] | @tsv') || exit 1
+  IFS=$'\t' read -r name admin archived fork <<< "$metadata"
+  if [ "$admin" != true ]; then
+    NOADMIN=$((NOADMIN+1))
+  elif [ "$archived" = true ] || { [ "$fork" = true ] && [ "$INCLUDE_FORKS" -eq 0 ]; }; then
+    printf 'Skipping archived or excluded fork: %s\n' "$name" >&2
+  else
+    eligible+=("$name")
+  fi
+done
+REPOS=("${eligible[@]}")
 
 TMP=$(mktemp); trap 'rm -f "$TMP"' EXIT
 skip() { case ",$SKIP," in *,"$1",*) return 0;; esac; return 1; }
