@@ -18,11 +18,10 @@ Usage: $0 [options]
   --include-forks     include forks (default: skipped); archived repos are always skipped
   --delete-branch B   also delete branch B where it exists (never the default branch)
   --existing-rulesets M  what to do when the repo has other branch policies (they can still block admin pushes):
-                      ask (default: report, and do not create ours if missing), keep (apply ours, leave them),
-                      replace (apply ours, then delete them)
+                      ask (default: report), keep (add the baseline alongside existing policies)
   --skip LIST         comma list of: merge,secrets,alerts,fixes,pvr,ruleset,branch,agents
   --dry-run           show what would run, change nothing
-  --preflight         only check/install gh and authorization
+  --preflight         only check gh and authorization
   -v                  show raw error messages in the failure detail
 U
 }
@@ -52,23 +51,26 @@ while [ $# -gt 0 ]; do
 done
 
 case "$EXISTING" in
-  ask|keep|replace) ;;
+  ask|keep) ;;
   *) printf 'Invalid --existing-rulesets mode: %s\n' "$EXISTING" >&2; exit 2;;
 esac
 
-# ---------- 0. Preflight ----------
-install_gh() {
-  if command -v brew >/dev/null 2>&1; then brew install gh
-  elif command -v apt-get >/dev/null 2>&1; then
-    sudo mkdir -p -m 755 /etc/apt/keyrings &&
-    curl -fsSL https://cli.github.com/packages/githubcli-archive-keyring.gpg | sudo tee /etc/apt/keyrings/githubcli-archive-keyring.gpg >/dev/null &&
-    sudo chmod go+r /etc/apt/keyrings/githubcli-archive-keyring.gpg &&
-    echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/githubcli-archive-keyring.gpg] https://cli.github.com/packages stable main" | sudo tee /etc/apt/sources.list.d/github-cli.list >/dev/null &&
-    sudo apt-get update -qq && sudo apt-get install -y gh
-  elif command -v dnf >/dev/null 2>&1; then sudo dnf install -y gh
-  else return 1; fi
-}
+if [ "$DRY" -eq 0 ] && [ "$PREFLIGHT_ONLY" -eq 0 ] && [ "${#REPOS[@]}" -eq 0 ]; then
+  echo "Apply requires one or more explicit --repo OWNER/NAME targets." >&2
+  exit 2
+fi
+for repo in "${REPOS[@]}"; do
+  if ! [[ "$repo" =~ ^[a-zA-Z0-9][a-zA-Z0-9-]*/[a-zA-Z0-9_.-]+$ && "${repo#*/}" != "." && "${repo#*/}" != ".." ]]; then
+    echo "Invalid repository target." >&2
+    exit 2
+  fi
+done
+if [ -n "$DELETE_BRANCH" ] && ! git check-ref-format "refs/heads/$DELETE_BRANCH"; then
+  echo "Invalid branch ref." >&2
+  exit 2
+fi
 
+# ---------- 0. Preflight ----------
 guide_login() { cat <<'G'
 PREFLIGHT: gh is not authenticated.
   1. Run:  gh auth login
@@ -76,8 +78,6 @@ PREFLIGHT: gh is not authenticated.
   3. Copy the one-time code shown, press Enter, paste it in the browser and authorize.
   4. Verify with:  gh auth status
   5. Re-run this script.
-  (Alternative, token-based: create a token as in the "scopes" guide below, then
-   run  gh auth login --with-token < token.txt  and delete token.txt.)
 G
 }
 guide_scopes() { cat <<'G'
@@ -87,7 +87,7 @@ PREFLIGHT: the gh token lacks the required scope ("repo").
     2. Authorize in the browser, then re-run this script.
   Fine-grained token (if you use GH_TOKEN or --with-token):
     1. GitHub -> Settings -> Developer settings -> Personal access tokens -> Fine-grained tokens -> Generate new token
-    2. Repository access: "All repositories" (or the ones you want to harden)
+    2. Repository access: only the repositories you want to harden
     3. Repository permissions: Administration = Read and write; Contents = Read and write; Metadata = Read-only
     4. Generate, then:  gh auth login --with-token   (paste token, Ctrl-D)
   Organization repos: you must be repo admin, and if the org enforces SAML SSO
@@ -97,11 +97,8 @@ G
 
 preflight() {
   if ! command -v gh >/dev/null 2>&1; then
-    echo "PREFLIGHT: gh not found, installing..." >&2
-    if ! install_gh || ! command -v gh >/dev/null 2>&1; then
-      echo "PREFLIGHT: could not install gh automatically. Install it from https://cli.github.com and re-run." >&2
-      exit 10
-    fi
+    echo "PREFLIGHT: install GitHub CLI from https://cli.github.com and rerun." >&2
+    exit 10
   fi
   if ! gh auth status >/dev/null 2>&1; then guide_login >&2; exit 11; fi
   local hdr scopes
@@ -119,7 +116,7 @@ preflight
 
 # ---------- Repo discovery ----------
 if [ ${#REPOS[@]} -eq 0 ]; then
-  listargs=(--no-archived --limit 1000 --json nameWithOwner,viewerPermission)
+  listargs=(--no-archived --limit 1000 --json 'nameWithOwner,viewerPermission')
   [ $INCLUDE_FORKS -eq 0 ] && listargs+=(--source)
   ALL=$(gh repo list ${OWNER:+"$OWNER"} "${listargs[@]}" --jq '.[]|[.nameWithOwner,.viewerPermission]|@tsv') || { echo "Cannot list repos" >&2; exit 1; }
   NOADMIN=0
@@ -155,10 +152,9 @@ step_alerts()  { gh api -X PUT "repos/$1/vulnerability-alerts"; }
 step_fixes()   { gh api -X PUT "repos/$1/automated-security-fixes"; }
 step_pvr()     { gh api -X PUT "repos/$1/private-vulnerability-reporting"; }
 step_ruleset() {
-  # actor 5 = repository admin role; "always" lets admins push and force-push directly, not only through a PR
-  local bypass='[{"actor_id":5,"actor_type":"RepositoryRole","bypass_mode":"always"}]' body
+  local body
   body=$(cat <<J
-{"name":"$RULESET_NAME","target":"branch","enforcement":"active","bypass_actors":$bypass,
+{"name":"$RULESET_NAME","target":"branch","enforcement":"active","bypass_actors":[],
  "conditions":{"ref_name":{"include":["~DEFAULT_BRANCH"],"exclude":[]}},
  "rules":[{"type":"deletion"},{"type":"non_fast_forward"},
   {"type":"pull_request","parameters":{"required_approving_review_count":0,"dismiss_stale_reviews_on_push":false,
@@ -166,34 +162,33 @@ step_ruleset() {
    "allowed_merge_methods":["squash"]}}]}
 J
 )
-  local list ours="" others="" classic=0 def line rid rname ren listing="" rc
-  list=$(gh api "repos/$1/rulesets" --jq '.[]|select(.target=="branch")|[.id,.name,.enforcement]|@tsv' 2>&1) || { echo "$list"; return 1; }
+  local list ours="" others="" classic=0 def rid rname ren listing=""
+  list=$(gh api "repos/$1/rulesets?includes_parents=true&per_page=100" --paginate --jq '.[]|select(.target=="branch")|[.id,.name,.enforcement]|@tsv' 2>&1) || { echo "$list"; return 1; }
   while IFS=$'\t' read -r rid rname ren; do
     [ -z "$rid" ] && continue
     if [ "$rname" = "$RULESET_NAME" ]; then ours=$rid; else others="$others $rid"; listing="$listing; $rname ($ren)"; fi
   done <<< "$list"
   def=$(gh api "repos/$1" --jq .default_branch 2>/dev/null)
   if [ -n "$def" ] && gh api "repos/$1/branches/$def/protection" >/dev/null 2>&1; then classic=1; listing="$listing; classic branch protection"; fi
-  if [ -z "$ours" ] && [ "$EXISTING" = ask ] && { [ -n "$others" ] || [ $classic -eq 1 ]; }; then
-    echo "existing policies on $def:${listing#;}. Decide: keep them (--existing-rulesets keep) or replace them (--existing-rulesets replace)"; return 6
+  if [ -n "$ours" ]; then
+    echo "Existing main protection ruleset retained. Review its settings in GitHub."
+    return 3
   fi
-  if [ -n "$ours" ]; then printf '%s' "$body" | gh api -X PUT "repos/$1/rulesets/$ours" --input -; rc=$?
-  else printf '%s' "$body" | gh api -X POST "repos/$1/rulesets" --input -; rc=$?; fi
-  [ $rc -ne 0 ] && return $rc
-  if [ "$EXISTING" = replace ]; then   # delete the old policies only after ours is in place
-    for rid in $others; do gh api -X DELETE "repos/$1/rulesets/$rid" || return 1; done
-    [ $classic -eq 1 ] && { gh api -X DELETE "repos/$1/branches/$def/protection" || return 1; }
+  if [ "$EXISTING" = ask ] && { [ -n "$others" ] || [ "$classic" -eq 1 ]; }; then
+    echo "Existing policies on $def:${listing#;}. Review before adding the baseline with --existing-rulesets keep."
+    return 6
   fi
-  if [ -n "$ours" ] && [ "$EXISTING" = ask ]; then case "$listing" in *"(active)"*|*"classic branch protection"*)
-    echo "\"$RULESET_NAME\" updated, but other policies are active and may still block admin pushes:${listing#;}. Decide: keep them (--existing-rulesets keep) or delete them (--existing-rulesets replace)"; return 6;; esac
-  fi
-  return 0
+  printf '%s' "$body" | gh api -X POST "repos/$1/rulesets" --input -
+
 }
 step_branch() {
   local def; def=$(gh api "repos/$1" --jq .default_branch 2>&1) || { echo "$def"; return 1; }
   [ "$def" = "$DELETE_BRANCH" ] && { echo "ABSENT-OR-DEFAULT: refusing to delete default branch"; return 3; }
-  gh api "repos/$1/git/refs/heads/$DELETE_BRANCH" >/dev/null 2>&1 || { echo "branch absent"; return 4; }
-  gh api -X DELETE "repos/$1/git/refs/heads/$DELETE_BRANCH"
+  local encoded protected
+  encoded=$(jq -rn --arg name "$DELETE_BRANCH" '$name | @uri') || return 1
+  protected=$(gh api "repos/$1/branches/$encoded" --jq .protected) || return 1
+  [ "$protected" = false ] || { echo "Protected branch retained."; return 3; }
+  gh api -X DELETE "repos/$1/git/refs/heads/$encoded"
 }
 
 # fetch <repo> <path> <ref>: sets CUR and SHA. Returns 0 found, 1 missing, 2 error (message in CUR)
@@ -203,7 +198,7 @@ fetch() {
     SHA=$(gh api "repos/$1/contents/$2?ref=$3" --jq .sha 2>&1) || { CUR=$SHA; return 2; }
     return 0
   fi
-  printf '%s' "$CUR" | grep -q 'HTTP 404' || return 2
+  grep -q 'HTTP 404' <<< "$CUR" || return 2
   CUR=""; return 1
 }
 # put <repo> <path> <branch> <sha or empty>: commits stdin as the file content
@@ -228,7 +223,7 @@ step_agents() {
     printf '%s\n' "$CUR" > "$work/0.body"
     for sec in permissions ci conventions; do
       case $sec in permissions) title="Cloud agent permissions";; ci) title="CI pipeline efficiency";; conventions) title="Project conventions";; esac
-      printf '%s\n' "$CUR" | grep -qE "hardening:$sec:begin|^#+ .*$title" && continue
+      grep -qE "hardening:$sec:begin|^#+ .*$title" <<< "$CUR" && continue
       { echo; sed -n "/hardening:$sec:begin/,/hardening:$sec:end/p" "$tpl"; } >> "$work/0.body"
     done
   fi
@@ -241,8 +236,8 @@ step_agents() {
     [ $rc -eq 2 ] && { echo "$CUR"; rm -rf "$work"; return 1; }
     # already a pointer, or a symlink to AGENTS.md (the API returns the target's content)
     if [ $rc -eq 0 ]; then case $f in
-        .github/*) printf '%s\n' "$CUR" | grep -q 'AGENTS\.md' && continue;;
-        *) printf '%s\n' "$CUR" | grep -qE '(^|[[:space:]])@(\./)?AGENTS\.md' && continue;;
+        .github/*) grep -q 'AGENTS\.md' <<< "$CUR" && continue;;
+        *) grep -qE '(^|[[:space:]])@(\./)?AGENTS\.md' <<< "$CUR" && continue;;
       esac; [ -n "$main" ] && [ "$CUR" = "$main" ] && continue; fi
     { echo "$ptr"; [ -n "$CUR" ] && printf '\n%s\n' "$CUR"; } > "$work/$i.body"
     echo "$f" > "$work/$i.path"; echo "$SHA" > "$work/$i.sha"
@@ -273,8 +268,8 @@ run() { # run <repo> <key> <fn>
     elif [ $rc -eq 4 ]; then st=skip; msg="$out"
     elif [ $rc -eq 3 ]; then st=skip; msg="$out"
     elif [ $rc -eq 6 ]; then st=ask; msg="$out"
-    elif echo "$out" | grep -qiE 'advanced security|secret protection|upgrade to|not available for|only available|requires a (pro|team)|plan'; then st=na; msg=$(echo "$out" | grep -m1 -E '^gh:|message' || echo "$out" | head -1)
-    else st=fail; msg=$(echo "$out" | grep -m1 '^gh:' || echo "$out" | head -1); fi
+    elif grep -qiE 'advanced security|secret protection|upgrade to|not available for|only available|requires a (pro|team)|plan' <<< "$out"; then st=na; msg=$(grep -m1 -E '^gh:|message' <<< "$out" || head -n 1 <<< "$out")
+    else st=fail; msg=$(grep -m1 '^gh:' <<< "$out" || head -n 1 <<< "$out"); fi
   fi
   printf '%s\t%s\t%s\t%s\n' "$repo" "$key" "$st" "$(echo "$msg" | cut -c1-400)" >> "$TMP"
 }

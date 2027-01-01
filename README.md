@@ -49,6 +49,8 @@ For Continue, replace `.agents/skills` in both commands with `.continue/skills`.
 
 ### Skills.sh
 
+For a reproducible installation, review the publisher and pin a reviewed Git commit. Apply the same review before updating a marketplace plugin.
+
 ```sh
 npx skills add ifthenelse/Github-Repo-Hardening --skill github-repo-hardening
 ```
@@ -63,6 +65,6 @@ bash scripts/harden-repos.sh --dry-run --repo OWNER/REPO
 bash scripts/harden-repos.sh --repo OWNER/REPO
 ```
 
-The baseline configures squash merges, branch cleanup, GitHub security features and a default-branch ruleset. It grants repository admins a ruleset bypass. Review any existing rulesets and required checks before applying. Branch deletion is optional. The agent-instructions step opens a pull request.
+The baseline configures squash merges, branch cleanup, GitHub security features and a default-branch ruleset. New rulesets require pull requests for repository administrators. Review any existing rulesets and required checks before applying. Branch deletion is optional. The agent-instructions step opens a pull request.
 
 [Skill instructions](SKILL.md) · [Changelog](CHANGELOG.md) · [Project site](https://ifthenelse.github.io/Github-Repo-Hardening/)
