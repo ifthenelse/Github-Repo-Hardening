@@ -1,0 +1,57 @@
+---
+name: "github-repo-hardening"
+description: Apply a baseline for squash merges, repository security and default-branch protection with the GitHub CLI. Use for repository hardening, merge policy, Dependabot, secret scanning and GitHub rulesets.
+---
+
+# GitHub repo hardening
+
+Applies, idempotently, to each repo the user administers:
+1. Merge settings: squash only, auto-delete merged branches, auto-merge disabled (PR title + body).
+2. Security: secret scanning, push protection, Dependabot alerts and security updates, private vulnerability reporting.
+3. Ruleset named exactly "main protection" (same name in every repo, never rename it) on the default branch: no deletion, no force-push, PR required, threads resolved, squash only. Repository admins always bypass it, so they can push and force-push directly to main; everyone else goes through a PR. Other branches are not covered, so force-push there stays open to anyone with write access, admins included (if a ruleset with that name already exists, its settings are updated to match the skill).
+4. Optional: delete a named stray branch (never the default one).
+5. Agent files check (step `agents`): opens one PR (branch `docs/add-ci-guidance-agents-md`, via API, never a direct push) with whatever is missing, and does nothing if all is in place or that PR/branch already exists:
+   - `AGENTS.md`: appends the sections "Cloud agent permissions" (agents in a cloud VM may commit, push their branch and open PRs without asking), "CI pipeline efficiency" and "Project conventions" (English only, `AGENTS.md` under 200 lines, SemVer 2.0.0, Conventional Commits, architecture and documentation skills, low token use, CLI over MCP) from `assets/AGENTS.md`; creates the whole file if absent.
+   - `CLAUDE.md`, `GEMINI.md`, `.github/copilot-instructions.md`: created as pointers to `AGENTS.md`, or the pointer line is added on top if the file exists without it. Existing text is kept; moving it into `AGENTS.md` is up to the agent (see "Agent instruction files").
+
+Script: `scripts/harden-repos.sh` (bash, needs only `gh`). It is bundled inside this skill; the user never has to find it, download it or run it.
+
+## Where to run it
+
+Use the current agent's terminal and the bundled script. Run from a clone or the installed skill directory so `scripts/` and `assets/` stay together. The terminal needs Bash, GitHub CLI (`gh`), network access to GitHub, and credentials with the required permissions on the target repositories. Start with `gh auth status` and the script preflight. If the current terminal cannot perform an authorized operation, use another authorized terminal if the host offers one, or report the exact permission failure and provide the command for a terminal with the right login.
+
+Classic and OAuth tokens need the `repo` scope. Fine-grained or app tokens may have no OAuth scope header. Grant Administration write for settings and rulesets, appropriate security permissions for the security steps, and Contents and Pull requests write for the optional instruction-file PR. GitHub evaluates these permissions per operation.
+
+## Procedure
+
+1. **Preflight**: `harden-repos.sh --preflight`. It installs `gh` if missing (brew/apt/dnf) and checks login and the `repo` scope.
+   - Exit 10/11/12 (not installed / not logged in / missing scope): relay the step-by-step guide the script printed, translated if needed, and stop until the user confirms.
+2. **Dry run**: `harden-repos.sh --dry-run [--owner X | --repo owner/name ...]`. Show the repo list (count, skipped non-admin repos). Forks and archived repos are excluded unless `--include-forks`.
+3. **Go-ahead**: applying to many repos changes shared settings and blocks direct pushes to main for non-admins. Unless the user already asked to apply to all repos (or invoked the skill on a named repo), ask once, naming the repos count and the effect.
+4. **Apply**: same command without `--dry-run`. Useful flags: `--delete-branch NAME`, `--skip merge,secrets,alerts,fixes,pvr,ruleset,branch,agents`, `--include-forks`.
+5. **Report synthetically**: return only the summary table (one row per repo, ✓/✗/~/-), one totals line, the list of agent file PR links opened (the PRs are left for the user to review and merge), and for failures a one-line cause each with the fix. Never paste raw `gh` output.
+
+When invoked without a repo name, use the current project's repo (`gh repo view --json nameWithOwner` in the project folder); if none can be determined, run the dry run for the user's own repos and ask which to apply.
+
+## AGENTS.md for projects
+`assets/AGENTS.md` is a ready template: tool preference (gh CLI first, GitHub MCP only as fallback, install and authenticate gh with the right scopes if missing), post-bootstrap governance verification, squash-merge with automatic branch deletion, and "fix the PR until all non-skipped checks pass".
+- When bootstrapping a new project, copy it to the repo root as `AGENTS.md` (merge into an existing one instead of overwriting), then run the procedure above on that repo (`--repo owner/name`) to verify and fix the repo's governance, security and branching settings.
+- It also carries a "CI pipeline efficiency" section: assess the project type and the existing workflows first (read-only, with run-time measurements), then apply project-agnostic rules (PR vs push-to-main duplication, concurrency, caching, build once, matrix, path filters, scans, required-check hygiene). When bootstrapping or hardening a repo, run that assessment and propose changes; apply them only with the user's approval.
+- General rule it encodes: prefer CLI tools over MCP servers (fewer tokens).
+
+## Agent instruction files
+Agent instructions live in `AGENTS.md` only (single source of truth, self-contained, no `@` imports or tool-specific syntax inside it; detail docs via markdown links). `CLAUDE.md` and `GEMINI.md` reference it with `@AGENTS.md`; `.github/copilot-instructions.md` gets a plain pointer line (no `@`, Copilot reads `AGENTS.md` natively). Tool-specific things (commands, skills, hooks, permissions) stay in each tool's folder; monorepos use nested `AGENTS.md`; no secrets; commands explicit and enforced by linters/CI. When bootstrapping or hardening a repo, if instructions are found in the pointer files, move them into `AGENTS.md` and leave the reference, via PR, never a direct push. The template (`assets/AGENTS.md`) states these rules. The support claims per tool (Gemini, Copilot, Codex, Mistral) come from an unverified discussion: re-check current docs before relying on them.
+
+## Existing policies on the default branch
+Before touching rulesets the script looks for other branch rulesets and classic branch protection on the default branch.
+- "main protection" already exists: its settings are updated to the skill's. If other policies are active too, the row shows `?`: they are untouched, but unless they also let admins bypass, they still block admin pushes. Ask the user whether to keep or delete them, then rerun as below.
+- Other policies exist and "main protection" does not: nothing is created, the row shows `?` and a "Decisions needed" line lists the old policies. Ask the user (AskUserQuestion, naming the old policies): create "main protection" and keep the old ones, create it and delete the old ones, or leave the repo as is. Then rerun with `--repo OWNER/NAME --skip merge,secrets,alerts,fixes,pvr,branch,agents --existing-rulesets keep|replace` for that repo only. `replace` creates the new ruleset first and deletes the old policies afterwards. Never delete old policies without the user's explicit choice.
+- No other policies: created as usual.
+
+## Admin bypass and agents
+An agent using the admin's `gh`/git login also bypasses the ruleset, so GitHub will not stop it from pushing to main. Agents still work through a branch and a PR; they push to main or force-push only when the user explicitly asks for it, and force-push with `--force-with-lease`.
+
+## Interpreting results
+- `~` (n/a): feature not offered for that repo's plan/visibility (e.g. secret scanning on private repos needs GitHub Secret Protection; rulesets on private repos need Pro/Team). Not an error; mention once.
+- `✗` 403: token lacks admin on that repo or org SSO not authorized; 404 on a feature: not enabled for the account.
+- Exit code 1 means at least one real failure; re-running is safe.
