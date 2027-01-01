@@ -1,6 +1,6 @@
 ---
 name: "github-repo-hardening"
-description: Apply a baseline of merge, security and main-branch protection settings to one or all of the user's GitHub repos with gh-cli, after checking gh install and authorization, and report a compact summary table.
+description: Apply a baseline for squash merges, repository security and default-branch protection with the GitHub CLI. Use for repository hardening, merge policy, Dependabot, secret scanning and GitHub rulesets.
 ---
 
 # GitHub repo hardening
