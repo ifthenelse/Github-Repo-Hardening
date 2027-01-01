@@ -1,0 +1,8 @@
+{
+  "name": "github-repo-hardening",
+  "version": "0.1.0",
+  "description": "Secure GitHub repositories with consistent policies.",
+  "skills": [
+    "./skills/github-repo-hardening"
+  ]
+}

@@ -9,7 +9,7 @@
   <meta property="og:title" content="GitHub Repo Hardening">
   <meta property="og:description" content="Agent skill for standardizing GitHub merge policies, repository security settings and default-branch protection with the GitHub CLI.">
   <meta property="og:url" content="https://ifthenelse.github.io/Github-Repo-Hardening/">
-  <meta property="og:image" content="assets/icon.png">
+  <meta property="og:image" content="assets/social.png">
   <title>GitHub Repo Hardening</title>
   <link rel="canonical" href="https://ifthenelse.github.io/Github-Repo-Hardening/">
   <link rel="icon" type="image/png" href="assets/icon.png">
@@ -37,26 +37,23 @@
     <section class="row" id="install">
       <h2>Install</h2>
       <div>
-        <p>Run a command from your project directory with Node.js 22.20 or later and npm.</p>
-        <p><a href="https://skills.sh/ifthenelse/github-repo-hardening/github-repo-hardening">Find GitHub Repo Hardening on Skills.sh</a>. Run this command to choose an agent.</p>
+        <p>Choose an installation method for your agent.</p>
+        <h3>Codex marketplace</h3>
+        <pre tabindex="0"><code>codex plugin marketplace add ifthenelse/Github-Repo-Hardening
+codex plugin add github-repo-hardening@github-repo-hardening</code></pre>
+        <h3>Claude Code marketplace</h3>
+        <pre tabindex="0"><code>/plugin marketplace add ifthenelse/Github-Repo-Hardening
+/plugin install github-repo-hardening@github-repo-hardening</code></pre>
+        <h3>Gemini CLI</h3>
+        <pre tabindex="0"><code>gemini skills install https://github.com/ifthenelse/Github-Repo-Hardening.git --scope workspace</code></pre>
+        <h3>Other agents</h3>
+        <p>For Cursor, GitHub Copilot, Windsurf, Cline, Amp, Antigravity, OpenClaw, Goose or Hermes Agent, run this from your project:</p>
+        <pre tabindex="0"><code>mkdir -p .agents/skills
+git clone https://github.com/ifthenelse/Github-Repo-Hardening.git .agents/skills/github-repo-hardening</code></pre>
+        <p>For Continue, use <code>.continue/skills</code> as the directory.</p>
+        <h3>Skills.sh</h3>
         <pre tabindex="0"><code>npx skills add ifthenelse/Github-Repo-Hardening --skill github-repo-hardening</code></pre>
-        <dl class="install-commands" aria-label="Commands by agent">
-          <div><dt>Claude Code</dt><dd><code>npx skills add ifthenelse/Github-Repo-Hardening --skill github-repo-hardening -a claude-code</code></dd></div>
-          <div><dt>Cursor</dt><dd><code>npx skills add ifthenelse/Github-Repo-Hardening --skill github-repo-hardening -a cursor</code></dd></div>
-          <div><dt>Codex</dt><dd><code>npx skills add ifthenelse/Github-Repo-Hardening --skill github-repo-hardening -a codex</code></dd></div>
-          <div><dt>GitHub Copilot</dt><dd><code>npx skills add ifthenelse/Github-Repo-Hardening --skill github-repo-hardening -a github-copilot</code></dd></div>
-          <div><dt>Windsurf</dt><dd><code>npx skills add ifthenelse/Github-Repo-Hardening --skill github-repo-hardening -a windsurf</code></dd></div>
-          <div><dt>Gemini CLI</dt><dd><code>npx skills add ifthenelse/Github-Repo-Hardening --skill github-repo-hardening -a gemini-cli</code></dd></div>
-          <div><dt>Cline</dt><dd><code>npx skills add ifthenelse/Github-Repo-Hardening --skill github-repo-hardening -a cline</code></dd></div>
-          <div><dt>Amp</dt><dd><code>npx skills add ifthenelse/Github-Repo-Hardening --skill github-repo-hardening -a amp</code></dd></div>
-          <div><dt>Antigravity</dt><dd><code>npx skills add ifthenelse/Github-Repo-Hardening --skill github-repo-hardening -a antigravity</code></dd></div>
-          <div><dt>OpenClaw</dt><dd><code>npx skills add ifthenelse/Github-Repo-Hardening --skill github-repo-hardening -a openclaw</code></dd></div>
-          <div><dt>Hermes Agent</dt><dd><code>npx skills add ifthenelse/Github-Repo-Hardening --skill github-repo-hardening -a hermes-agent --global</code></dd></div>
-          <div><dt>Continue</dt><dd><code>npx skills add ifthenelse/Github-Repo-Hardening --skill github-repo-hardening -a continue</code></dd></div>
-          <div><dt>Goose</dt><dd><code>npx skills add ifthenelse/Github-Repo-Hardening --skill github-repo-hardening -a goose</code></dd></div>
-        </dl>
-        <p>Hermes Agent installs globally in its active profile. Open or reload your agent and ask it to use <code>github-repo-hardening</code>.</p>
-        <p><a href="https://github.com/ifthenelse/Github-Repo-Hardening/blob/main/docs/install.md">Aider, manual installation and prerequisites</a></p>
+        <p><a href="https://github.com/ifthenelse/Github-Repo-Hardening/blob/main/docs/install.md">Aider and prerequisites</a></p>
       </div>
     </section>
     <section class="row" id="use">

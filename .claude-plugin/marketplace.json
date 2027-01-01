@@ -1,0 +1,17 @@
+{
+  "name": "github-repo-hardening",
+  "owner": {
+    "name": "ifthenelse"
+  },
+  "plugins": [
+    {
+      "name": "github-repo-hardening",
+      "source": "./",
+      "description": "Secure GitHub repositories with consistent policies.",
+      "strict": false,
+      "skills": [
+        "./"
+      ]
+    }
+  ]
+}
